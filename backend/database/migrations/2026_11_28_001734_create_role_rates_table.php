@@ -13,6 +13,8 @@ return new class extends Migration
     {
         Schema::create('role_rates', function (Blueprint $table) {
             $table->id();
+            $table->string('name');
+            $table->decimal('hourly_rate', 10, 2);
             $table->timestamps();
         });
     }

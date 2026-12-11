@@ -13,6 +13,9 @@ return new class extends Migration
     {
         Schema::create('exchange_rates', function (Blueprint $table) {
             $table->id();
+            $table->foreignId('currency_id');
+            $table->decimal('rate_to_mxn', 12, 4);
+            $table->date('valid_from');
             $table->timestamps();
         });
     }

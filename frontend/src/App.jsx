@@ -1,14 +1,15 @@
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   LayoutDashboard, Package, Boxes, Factory, Truck,
   Users, ChartNoAxesCombined, ShieldCheck, Settings,
-  Bell, Search, Menu, TrendingUp, TrendingDown,
+  Bell, Search, Menu, TrendingUp,
   DollarSign, ShoppingCart, Wallet, ArrowUpRight,
   ArrowDownRight, Plus, CalendarDays, CircleHelp
 } from "lucide-react";
 
 import "./App.css";
+import Login from "../pages/login.jsx";
 
 const navigation = [
   { title: "GENERAL", items: [
@@ -59,7 +60,7 @@ const chartData = [
   { month: "Dic", income: 120, expenses: 65 },
 ];
 
-function Sidebar({ active, setActive, open, setOpen }) {
+function Sidebar({ active, setActive, open, setOpen, user, onLogout }) {
   return (
     <>
       {open && <div className="sidebar-overlay" onClick={() => setOpen(false)} />}
@@ -111,14 +112,14 @@ function Sidebar({ active, setActive, open, setOpen }) {
             <p>Consulta la información del sistema.</p>
             <button onClick={() => setActive("Ayuda")}>Centro de ayuda</button>
           </div>
-          <div className="profile">
+          <button className="profile" type="button" onClick={onLogout} title="Cerrar sesión">
             <div className="profile-avatar">AD</div>
             <div className="profile-info">
-              <strong>Administrador</strong>
-              <small>admin@factorycost.com</small>
+              <strong>{user?.name || "Administrador"}</strong>
+              <small>{user?.email || "admin@factorycost.com"}</small>
             </div>
             <Settings size={17} />
-          </div>
+          </button>
         </div>
       </aside>
     </>
@@ -264,10 +265,52 @@ function ModulePage({ name }) {
 export default function App() {
   const [active, setActive] = useState("Dashboard");
   const [menuOpen, setMenuOpen] = useState(false);
+  const [user, setUser] = useState(null);
+  const [checkingSession, setCheckingSession] = useState(true);
+
+  useEffect(() => {
+    async function checkSession() {
+      const token = localStorage.getItem("factorycost_token") || sessionStorage.getItem("factorycost_token");
+      if (!token) {
+        setCheckingSession(false);
+        return;
+      }
+
+      try {
+        const response = await fetch("/api/user", {
+          headers: { Authorization: `Bearer ${token}`, Accept: "application/json" },
+        });
+        if (!response.ok) throw new Error("Sesion invalida");
+        setUser(await response.json());
+      } catch {
+        localStorage.removeItem("factorycost_token");
+        sessionStorage.removeItem("factorycost_token");
+      } finally {
+        setCheckingSession(false);
+      }
+    }
+    checkSession();
+  }, []);
+
+  async function handleLogout() {
+    const token = localStorage.getItem("factorycost_token") || sessionStorage.getItem("factorycost_token");
+    if (token) {
+      await fetch("/api/logout", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}`, Accept: "application/json" },
+      }).catch(() => {});
+    }
+    localStorage.removeItem("factorycost_token");
+    sessionStorage.removeItem("factorycost_token");
+    setUser(null);
+  }
+
+  if (checkingSession) return <div className="session-loading">Cargando...</div>;
+  if (!user) return <Login onLogin={setUser} />;
 
   return (
     <div className="app-layout">
-      <Sidebar active={active} setActive={setActive} open={menuOpen} setOpen={setMenuOpen} />
+      <Sidebar active={active} setActive={setActive} open={menuOpen} setOpen={setMenuOpen} user={user} onLogout={handleLogout} />
       <main className="main-area">
         <header className="topbar">
           <button className="mobile-menu" onClick={() => setMenuOpen(true)}><Menu /></button>

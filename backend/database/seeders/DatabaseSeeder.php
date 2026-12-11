@@ -14,17 +14,45 @@ class DatabaseSeeder extends Seeder
 {
     public function run(): void
     {
-        $mxn = Currency::create(['code' => 'MXN', 'name' => 'Peso mexicano']);
-        $usd = Currency::create(['code' => 'USD', 'name' => 'Dólar estadounidense']);
-        ExchangeRate::create(['currency_id' => $mxn->id, 'rate_to_mxn' => 1, 'valid_from' => now()]);
-        ExchangeRate::create(['currency_id' => $usd->id, 'rate_to_mxn' => 17.50, 'valid_from' => now()]); // valor de ejemplo
+        $mxn = Currency::updateOrCreate(
+            ['code' => 'MXN'],
+            ['name' => 'Peso mexicano']
+        );
 
-        // Tarifas de ejemplo: sustitúyelas con los datos de tu investigación
-        $junior = RoleRate::create(['name' => 'Desarrollador junior', 'hourly_rate' => 150]);
-        RoleRate::create(['name' => 'Desarrollador senior', 'hourly_rate' => 350]);
-        RoleRate::create(['name' => 'Estudiante (servicio social)', 'hourly_rate' => 60]);
+        $usd = Currency::updateOrCreate(
+            ['code' => 'USD'],
+            ['name' => 'Dólar estadounidense']
+        );
 
-        $client = Client::create(['name' => 'Cliente Demo', 'email' => 'cliente@demo.test']);
+        ExchangeRate::updateOrCreate(
+            ['currency_id' => $mxn->id],
+            ['rate_to_mxn' => 1, 'valid_from' => now()]
+        );
+
+        ExchangeRate::updateOrCreate(
+            ['currency_id' => $usd->id],
+            ['rate_to_mxn' => 17.50, 'valid_from' => now()]
+        );
+
+        $junior = RoleRate::updateOrCreate(
+            ['name' => 'Desarrollador junior'],
+            ['hourly_rate' => 150]
+        );
+
+        RoleRate::updateOrCreate(
+            ['name' => 'Desarrollador senior'],
+            ['hourly_rate' => 350]
+        );
+
+        RoleRate::updateOrCreate(
+            ['name' => 'Estudiante (servicio social)'],
+            ['hourly_rate' => 60]
+        );
+
+        $client = Client::updateOrCreate(
+            ['email' => 'cliente@demo.test'],
+            ['name' => 'Cliente Demo']
+        );
 
         $users = [
             ['Admin', 'admin@factorycost.test', 'administrador', null, null],
@@ -35,14 +63,16 @@ class DatabaseSeeder extends Seeder
         ];
 
         foreach ($users as [$name, $email, $role, $clientId, $rateId]) {
-            User::create([
-                'name' => $name,
-                'email' => $email,
-                'password' => Hash::make('password'),
-                'role' => $role,
-                'client_id' => $clientId,
-                'role_rate_id' => $rateId,
-            ]);
+            User::updateOrCreate(
+                ['email' => $email],
+                [
+                    'name' => $name,
+                    'password' => Hash::make('password'),
+                    'role' => $role,
+                    'client_id' => $clientId,
+                    'role_rate_id' => $rateId,
+                ]
+            );
         }
     }
 }

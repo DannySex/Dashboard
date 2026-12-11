@@ -17,6 +17,9 @@ return new class extends Migration
             $table->string('email')->unique();
             $table->timestamp('email_verified_at')->nullable();
             $table->string('password');
+            $table->string('role')->default('estudiante');
+            $table->foreignId('client_id')->nullable();
+            $table->foreignId('role_rate_id')->nullable();
             $table->rememberToken();
             $table->timestamps();
         });
