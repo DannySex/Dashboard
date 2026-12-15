@@ -3,13 +3,17 @@ import { useEffect, useState } from "react";
 import {
   LayoutDashboard, Package, Boxes, Factory, Truck,
   Users, ChartNoAxesCombined, ShieldCheck, Settings,
-  Bell, Search, Menu, TrendingUp,
+  Bell, Search, Menu, ClipboardList, CreditCard,
   DollarSign, ShoppingCart, Wallet, ArrowUpRight,
-  ArrowDownRight, Plus, CalendarDays, CircleHelp
+  Plus, CalendarDays, CircleHelp
 } from "lucide-react";
 
 import "./App.css";
 import Login from "../pages/login.jsx";
+import { parseApiResponse } from "./api.js";
+import {
+  InventoryPage, ManagementPage, PurchasesPage, ReportsPage, SalesPage, SettingsPage,
+} from "./ManagementPages.jsx";
 
 const navigation = [
   { title: "GENERAL", items: [
@@ -18,7 +22,11 @@ const navigation = [
   { title: "GESTIÓN EMPRESARIAL", items: [
     { name: "Productos", icon: Package },
     { name: "Materias primas", icon: Boxes },
+    { name: "Inventario", icon: ClipboardList },
     { name: "Producción", icon: Factory },
+    { name: "Recetas", icon: ClipboardList },
+    { name: "Compras", icon: Wallet },
+    { name: "Ventas", icon: CreditCard },
     { name: "Proveedores", icon: Truck },
     { name: "Empleados", icon: Users },
   ]},
@@ -31,36 +39,22 @@ const navigation = [
   ]},
 ];
 
-const activities = [
-  { title: "Compra de materia prima", detail: "Proveedor: Industrias del Norte", date: "Hoy, 10:45", amount: "-$12,500.00", type: "expense" },
-  { title: "Venta de productos", detail: "Pedido #FC-0024", date: "Hoy, 09:30", amount: "+$28,900.00", type: "income" },
-  { title: "Pago de nómina", detail: "Departamento de producción", date: "Ayer, 16:20", amount: "-$18,000.00", type: "expense" },
-  { title: "Venta de productos", detail: "Pedido #FC-0023", date: "Ayer, 12:10", amount: "+$15,700.00", type: "income" },
-];
+function Sidebar({ active, setActive, open, setOpen, user, companyName, onLogout }) {
+  const isAdministrator = user?.role === "administrador";
+  const canManage = isAdministrator || user?.role === "gestor";
+  const canViewReports = canManage || user?.role === "auditor";
+  const visibleNavigation = navigation
+    .map((group) => ({
+      ...group,
+      items: group.items.filter(({ name }) => {
+        if (name === "Dashboard") return true;
+        if (name === "Usuarios" || name === "Configuración") return isAdministrator;
+        if (name === "Reportes") return canViewReports;
+        return canManage;
+      }),
+    }))
+    .filter((group) => group.items.length > 0);
 
-const stats = [
-  { title: "Ingresos totales", value: "$248,500", change: "+12.8%", positive: true, icon: TrendingUp, color: "blue", description: "vs. periodo anterior" },
-  { title: "Gastos totales", value: "$96,250", change: "+4.3%", positive: false, icon: Wallet, color: "orange", description: "vs. periodo anterior" },
-  { title: "Ganancia neta", value: "$152,250", change: "+18.2%", positive: true, icon: DollarSign, color: "green", description: "vs. periodo anterior" },
-  { title: "Órdenes activas", value: "38", change: "+6.5%", positive: true, icon: ShoppingCart, color: "purple", description: "órdenes en proceso" },
-];
-
-const chartData = [
-  { month: "Ene", income: 65, expenses: 38 },
-  { month: "Feb", income: 75, expenses: 45 },
-  { month: "Mar", income: 60, expenses: 35 },
-  { month: "Abr", income: 88, expenses: 48 },
-  { month: "May", income: 72, expenses: 42 },
-  { month: "Jun", income: 95, expenses: 52 },
-  { month: "Jul", income: 82, expenses: 46 },
-  { month: "Ago", income: 100, expenses: 57 },
-  { month: "Sep", income: 85, expenses: 49 },
-  { month: "Oct", income: 110, expenses: 62 },
-  { month: "Nov", income: 96, expenses: 54 },
-  { month: "Dic", income: 120, expenses: 65 },
-];
-
-function Sidebar({ active, setActive, open, setOpen, user, onLogout }) {
   return (
     <>
       {open && <div className="sidebar-overlay" onClick={() => setOpen(false)} />}
@@ -77,14 +71,14 @@ function Sidebar({ active, setActive, open, setOpen, user, onLogout }) {
         <div className="company-select">
           <div className="company-avatar">FC</div>
           <div className="company-info">
-            <strong>Mi Empresa</strong>
+            <strong>{companyName || "Mi Empresa"}</strong>
             <small>Administración</small>
           </div>
           <ArrowUpRight size={16} />
         </div>
 
         <nav className="navigation">
-          {navigation.map((group) => (
+          {visibleNavigation.map((group) => (
             <div className="nav-group" key={group.title}>
               <p className="nav-heading">{group.title}</p>
               {group.items.map(({ name, icon: Icon }) => (
@@ -98,7 +92,6 @@ function Sidebar({ active, setActive, open, setOpen, user, onLogout }) {
                 >
                   <Icon size={19} />
                   <span>{name}</span>
-                  {name === "Producción" && <span className="nav-count">8</span>}
                 </button>
               ))}
             </div>
@@ -110,7 +103,10 @@ function Sidebar({ active, setActive, open, setOpen, user, onLogout }) {
             <CircleHelp size={21} />
             <strong>¿Necesitas ayuda?</strong>
             <p>Consulta la información del sistema.</p>
-            <button onClick={() => setActive("Ayuda")}>Centro de ayuda</button>
+            <button onClick={() => {
+              setActive("Ayuda");
+              setOpen(false);
+            }}>Centro de ayuda</button>
           </div>
           <button className="profile" type="button" onClick={onLogout} title="Cerrar sesión">
             <div className="profile-avatar">AD</div>
@@ -126,15 +122,163 @@ function Sidebar({ active, setActive, open, setOpen, user, onLogout }) {
   );
 }
 
-function Dashboard() {
+function NotificationsMenu({ user }) {
+  const [summary, setSummary] = useState(null);
+  const [error, setError] = useState("");
+  const [open, setOpen] = useState(false);
+  const canView = ["administrador", "gestor", "auditor"].includes(user?.role);
+
+  useEffect(() => {
+    if (!canView) return;
+    let active = true;
+    const token = localStorage.getItem("factorycost_token") || sessionStorage.getItem("factorycost_token");
+    fetch("/api/reports/summary", {
+      headers: { Authorization: `Bearer ${token}`, Accept: "application/json" },
+    })
+      .then(async (response) => {
+        const data = await parseApiResponse(response);
+        if (!response.ok) throw new Error(data.message || `No fue posible cargar las notificaciones (HTTP ${response.status}).`);
+        return data;
+      })
+      .then((data) => {
+        if (active) setSummary(data);
+      })
+      .catch((requestError) => {
+        if (active) setError(requestError.message);
+      });
+    return () => { active = false; };
+  }, [canView]);
+
+  const notifications = summary ? [
+    ...(summary.low_stock_materials ? [`${summary.low_stock_materials} materias primas con existencias bajas`] : []),
+    ...(summary.pending_sales ? [`${summary.pending_sales} pedidos de venta pendientes`] : []),
+  ] : [];
+
+  return (
+    <div className="notification-menu">
+      <button className="notification-button" aria-label="Notificaciones" aria-expanded={open} onClick={() => setOpen((current) => !current)}>
+        <Bell size={19} />
+        {notifications.length > 0 && <i />}
+      </button>
+      {open && (
+        <div className="notification-popover">
+          <strong>Notificaciones</strong>
+          {error ? <p role="alert">{error}</p>
+            : !summary && canView ? <p>Cargando alertas...</p>
+              : notifications.length ? notifications.map((message) => <p key={message}>{message}</p>)
+                : <p>No hay alertas pendientes.</p>}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function HelpPage() {
+  return (
+    <section className="panel help-page">
+      <h2>Centro de ayuda</h2>
+      <p>Guía rápida para operar FactoryCost:</p>
+      <ol>
+        <li>Registra proveedores y materias primas antes de capturar compras.</li>
+        <li>Define una receta por producto indicando el consumo por unidad.</li>
+        <li>Recibe compras para aumentar existencias de materias primas.</li>
+        <li>Completa órdenes de producción para consumir la receta y aumentar productos terminados.</li>
+        <li>Confirma pedidos de venta para validar existencias y registrar la salida.</li>
+      </ol>
+      <p>Los movimientos guardan el usuario, la cantidad y el motivo; las órdenes cerradas conservan su historial.</p>
+    </section>
+  );
+}
+
+function Dashboard({ user, onNavigate }) {
+  const canView = ["administrador", "gestor", "auditor"].includes(user?.role);
+  const canManage = ["administrador", "gestor"].includes(user?.role);
+  const [summary, setSummary] = useState(null);
+  const [error, setError] = useState("");
+  const [showQuickActions, setShowQuickActions] = useState(false);
+
+  useEffect(() => {
+    if (!canView) return;
+    async function loadSummary() {
+      const token = localStorage.getItem("factorycost_token") || sessionStorage.getItem("factorycost_token");
+      const response = await fetch("/api/reports/summary", {
+        headers: { Authorization: `Bearer ${token}`, Accept: "application/json" },
+      });
+      const data = await parseApiResponse(response);
+      if (!response.ok) throw new Error(data.message || `No fue posible cargar el resumen (HTTP ${response.status}).`);
+      setSummary(data);
+    }
+
+    loadSummary().catch((requestError) => setError(requestError.message));
+  }, [canView]);
+
+  if (!canView) {
+    return (
+      <div className="module-empty">
+        <div className="module-empty-icon"><Factory size={32} /></div>
+        <h2>¡Bienvenido a FactoryCost!</h2>
+        <p>Tu cuenta está activa. Consulta a un administrador para solicitar acceso a los módulos de la empresa.</p>
+      </div>
+    );
+  }
+  if (error) return <div className="login-error" role="alert">{error}</div>;
+  if (!summary) return <div className="session-loading dashboard-loading">Cargando resumen...</div>;
+
+  const currency = summary.currency || "MXN";
+  const money = (value) => new Intl.NumberFormat("es-MX", { style: "currency", currency }).format(Number(value) || 0);
+  const stats = [
+    { title: "Ventas confirmadas", value: money(summary.sales_total), icon: DollarSign, color: "green", description: `${summary.pending_sales} pedidos pendientes` },
+    { title: "Compras recibidas", value: money(summary.purchase_total), icon: Wallet, color: "orange", description: "Total registrado" },
+    { title: "Valor del inventario", value: money(Number(summary.product_stock_value) + Number(summary.raw_material_stock_value)), icon: Boxes, color: "blue", description: `${summary.low_stock_materials} insumos con stock bajo` },
+    { title: "Órdenes activas", value: summary.active_production_orders, icon: ShoppingCart, color: "purple", description: "Planificadas o en proceso" },
+  ];
+  const monthly = summary.monthly || [];
+  const maxAmount = Math.max(1, ...monthly.flatMap((item) => [Number(item.sales), Number(item.purchases)]));
+  const formatShort = (value) => value >= 1_000_000 ? `$${(value / 1_000_000).toFixed(1)}m` : value >= 1_000 ? `$${(value / 1_000).toFixed(0)}k` : money(value);
+
   return (
     <>
       <div className="welcome">
         <div>
-          <h2>¡Bienvenido a FactoryCost! 👋</h2>
-          <p>Este es el resumen general de tu empresa.</p>
+          <h2>¡Bienvenido, {user?.name}!</h2>
+          <p>Resumen actualizado con las operaciones registradas.</p>
         </div>
-        <button className="primary-button"><Plus size={17} /> Nueva operación</button>
+        {canManage && (
+          <div className="quick-actions">
+            <button
+              className="primary-button"
+              type="button"
+              aria-haspopup="menu"
+              aria-expanded={showQuickActions}
+              onClick={() => setShowQuickActions((visible) => !visible)}
+            >
+              <Plus size={18} /> Nueva operación
+            </button>
+            {showQuickActions && (
+              <div className="quick-actions-menu" role="menu" aria-label="Nueva operación">
+                {[
+                  ["Ventas", "Crear pedido de venta", ShoppingCart],
+                  ["Compras", "Registrar compra", Wallet],
+                  ["Producción", "Crear orden de producción", Factory],
+                  ["Inventario", "Ajustar inventario", ClipboardList],
+                ].map(([page, label, Icon]) => (
+                  <button
+                    key={page}
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setShowQuickActions(false);
+                      onNavigate(page);
+                    }}
+                  >
+                    <Icon size={16} />
+                    {label}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
       </div>
 
       <section className="stats-grid">
@@ -148,10 +292,6 @@ function Dashboard() {
               </div>
               <h3>{stat.value}</h3>
               <div className="stat-bottom">
-                <span className={`change ${stat.positive ? "positive" : "negative"}`}>
-                  {stat.positive ? <ArrowUpRight size={15} /> : <ArrowDownRight size={15} />}
-                  {stat.change}
-                </span>
                 <span>{stat.description}</span>
               </div>
             </article>
@@ -164,30 +304,30 @@ function Dashboard() {
           <div className="panel-header">
             <div>
               <h3>Resumen financiero</h3>
-              <p>Ingresos y gastos durante el año</p>
+              <p>Ventas y compras de los últimos seis meses</p>
             </div>
-            <button className="select-button"><CalendarDays size={15} /> Este año</button>
+            <div className="select-button"><CalendarDays size={15} /> Últimos 6 meses</div>
           </div>
           <div className="chart-legend">
-            <span><i className="legend-dot income-dot" /> Ingresos</span>
-            <span><i className="legend-dot expense-dot" /> Gastos</span>
+            <span><i className="legend-dot income-dot" /> Ventas</span>
+            <span><i className="legend-dot expense-dot" /> Compras</span>
           </div>
           <div className="chart">
             <div className="chart-y-labels">
-              <span>$120k</span><span>$90k</span><span>$60k</span><span>$30k</span><span>$0</span>
+              {[1, 0.75, 0.5, 0.25, 0].map((fraction) => <span key={fraction}>{formatShort(maxAmount * fraction)}</span>)}
             </div>
             <div className="chart-content">
               <div className="chart-grid-lines">
                 {[0, 1, 2, 3, 4].map(n => <div key={n} />)}
               </div>
               <div className="chart-bars">
-                {chartData.map((item) => (
+                {monthly.map((item) => (
                   <div className="chart-column" key={item.month}>
                     <div className="bar-pair">
-                      <div className="bar income-bar" style={{ height: `${item.income / 120 * 100}%` }} title={`Ingresos: ${item.income}k`} />
-                      <div className="bar expense-bar" style={{ height: `${item.expenses / 120 * 100}%` }} title={`Gastos: ${item.expenses}k`} />
+                      <div className="bar income-bar" style={{ height: `${Number(item.sales) / maxAmount * 100}%` }} title={`Ventas: ${money(item.sales)}`} />
+                      <div className="bar expense-bar" style={{ height: `${Number(item.purchases) / maxAmount * 100}%` }} title={`Compras: ${money(item.purchases)}`} />
                     </div>
-                    <span>{item.month}</span>
+                    <span>{new Date(`${item.month}-01T00:00:00`).toLocaleDateString("es-MX", { month: "short" })}</span>
                   </div>
                 ))}
               </div>
@@ -198,24 +338,15 @@ function Dashboard() {
         <article className="panel costs-panel">
           <div className="panel-header">
             <div>
-              <h3>Distribución de gastos</h3>
-              <p>Clasificación de costos</p>
-            </div>
-            <button className="more-button">•••</button>
-          </div>
-          <div className="donut-wrap">
-            <div className="donut">
-              <div className="donut-center">
-                <strong>$96,250</strong>
-                <span>Total de gastos</span>
-              </div>
+              <h3>Estado de la operación</h3>
+              <p>Indicadores actuales del sistema</p>
             </div>
           </div>
           <div className="cost-list">
-            <div><span className="cost-name"><i className="cost-dot material-dot" /> Materias primas</span><strong>45%</strong></div>
-            <div><span className="cost-name"><i className="cost-dot payroll-dot" /> Nómina</span><strong>30%</strong></div>
-            <div><span className="cost-name"><i className="cost-dot operation-dot" /> Operación</span><strong>15%</strong></div>
-            <div><span className="cost-name"><i className="cost-dot other-dot" /> Otros gastos</span><strong>10%</strong></div>
+            <div><span className="cost-name">Productos registrados</span><strong>{summary.products}</strong></div>
+            <div><span className="cost-name">Materias primas</span><strong>{summary.raw_materials}</strong></div>
+            <div><span className="cost-name">Empleados activos</span><strong>{summary.employees}</strong></div>
+            <div><span className="cost-name">Movimientos de inventario</span><strong>{summary.inventory_movements}</strong></div>
           </div>
         </article>
       </section>
@@ -224,9 +355,8 @@ function Dashboard() {
         <div className="panel-header">
           <div>
             <h3>Actividad reciente</h3>
-            <p>Últimas operaciones registradas</p>
+            <p>Últimas ventas, compras y órdenes registradas</p>
           </div>
-          <button className="text-button">Ver todas <ArrowUpRight size={15} /></button>
         </div>
         <div className="table-wrapper">
           <table>
@@ -234,30 +364,156 @@ function Dashboard() {
               <tr><th>OPERACIÓN</th><th>FECHA</th><th>TIPO</th><th className="amount-column">IMPORTE</th></tr>
             </thead>
             <tbody>
-              {activities.map((activity, i) => (
-                <tr key={i}>
+              {summary.latest_activity.map((activity) => (
+                <tr key={activity.id}>
                   <td><strong>{activity.title}</strong><small>{activity.detail}</small></td>
-                  <td>{activity.date}</td>
-                  <td><span className={`type-pill ${activity.type}`}>{activity.type === "income" ? "Ingreso" : "Gasto"}</span></td>
-                  <td className={`amount ${activity.type}`}>{activity.amount}</td>
+                  <td>{new Date(activity.occurred_at).toLocaleString("es-MX")}</td>
+                  <td><span className={`type-pill ${activity.type === "income" ? "income" : "expense"}`}>{activity.type === "income" ? "Venta" : activity.type === "expense" ? "Compra" : "Producción"}</span></td>
+                  <td className={`amount ${activity.type === "income" ? "income" : "expense"}`}>{activity.type === "production" ? `${activity.amount} pzas.` : money(activity.amount)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {!summary.latest_activity.length && <p className="table-message">Aún no hay operaciones registradas.</p>}
+        </div>
+      </section>
+    </>
+  );
+}
+
+function UsersPage() {
+  const [users, setUsers] = useState([]);
+  const [form, setForm] = useState({ name: "", email: "", password: "", role: "cliente" });
+  const [error, setError] = useState("");
+  const [success, setSuccess] = useState("");
+  const [loading, setLoading] = useState(false);
+
+  async function loadUsers() {
+    const token = localStorage.getItem("factorycost_token") || sessionStorage.getItem("factorycost_token");
+    const response = await fetch("/api/users", {
+      headers: { Authorization: `Bearer ${token}`, Accept: "application/json" },
+    });
+    const data = await parseApiResponse(response);
+    if (!response.ok) {
+      throw new Error(data.message || `No fue posible cargar los usuarios (HTTP ${response.status}).`);
+    }
+    if (!Array.isArray(data)) {
+      throw new Error("El servidor devolvió una lista de usuarios no válida.");
+    }
+    setUsers(data);
+  }
+
+  useEffect(() => {
+    let active = true;
+    async function fetchUsers() {
+      try {
+        await loadUsers();
+      } catch (requestError) {
+        if (active) setError(requestError.message);
+      }
+    }
+
+    fetchUsers();
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  async function handleSubmit(event) {
+    event.preventDefault();
+    setError("");
+    setSuccess("");
+    setLoading(true);
+
+    try {
+      const token = localStorage.getItem("factorycost_token") || sessionStorage.getItem("factorycost_token");
+      const response = await fetch("/api/users", {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${token}`,
+          "Content-Type": "application/json",
+          Accept: "application/json",
+        },
+        body: JSON.stringify(form),
+      });
+      const data = await parseApiResponse(response);
+      if (!response.ok) {
+        throw new Error(data.message || `No fue posible registrar el usuario (HTTP ${response.status}).`);
+      }
+      setSuccess(data.message);
+      setForm({ name: "", email: "", password: "", role: "cliente" });
+      await loadUsers();
+    } catch (requestError) {
+      setError(requestError.message);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  return (
+    <div className="users-page">
+      <section className="panel user-form-panel">
+        <div className="panel-header">
+          <div>
+            <h3>Registrar usuario</h3>
+            <p>Crear una cuenta con permisos definidos</p>
+          </div>
+        </div>
+        {error && <div className="login-error" role="alert">{error}</div>}
+        {success && <div className="login-success" role="status">{success}</div>}
+        <form className="user-form" onSubmit={handleSubmit}>
+          <label>
+            Nombre
+            <input value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} required />
+          </label>
+          <label>
+            Correo electrónico
+            <input type="email" value={form.email} onChange={(event) => setForm({ ...form, email: event.target.value })} required />
+          </label>
+          <label>
+            Contraseña
+            <input type="password" value={form.password} onChange={(event) => setForm({ ...form, password: event.target.value })} minLength={8} required />
+          </label>
+          <label>
+            Rol
+            <select value={form.role} onChange={(event) => setForm({ ...form, role: event.target.value })}>
+              <option value="cliente">Cliente</option>
+              <option value="administrador">Administrador</option>
+              <option value="gestor">Gestor</option>
+              <option value="estudiante">Estudiante</option>
+              <option value="auditor">Auditor</option>
+            </select>
+          </label>
+          <button className="primary-button" type="submit" disabled={loading}>
+            <Plus size={17} /> {loading ? "Registrando..." : "Registrar usuario"}
+          </button>
+        </form>
+      </section>
+
+      <section className="panel users-list-panel">
+        <div className="panel-header">
+          <div>
+            <h3>Usuarios registrados</h3>
+            <p>{users.length} cuentas encontradas</p>
+          </div>
+        </div>
+        <div className="table-wrapper">
+          <table>
+            <thead>
+              <tr><th>USUARIO</th><th>ROL</th><th>ESTADO</th></tr>
+            </thead>
+            <tbody>
+              {users.map((item) => (
+                <tr key={item.id}>
+                  <td><strong>{item.name}</strong><small>{item.email}</small></td>
+                  <td><span className={`role-pill role-${item.role}`}>{item.role}</span></td>
+                  <td><span className="type-pill income">Activo</span></td>
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
       </section>
-      <p className="demo-note">Datos demostrativos: los indicadores se conectarán a MariaDB en las siguientes etapas.</p>
-    </>
-  );
-}
-
-function ModulePage({ name }) {
-  return (
-    <div className="module-empty">
-      <div className="module-empty-icon"><Factory size={32} /></div>
-      <h2>Módulo de {name}</h2>
-      <p>Este apartado formará parte de FactoryCost. Lo desarrollaremos paso a paso y lo conectaremos con Laravel y MariaDB.</p>
-      <span>En desarrollo</span>
     </div>
   );
 }
@@ -266,6 +522,10 @@ export default function App() {
   const [active, setActive] = useState("Dashboard");
   const [menuOpen, setMenuOpen] = useState(false);
   const [user, setUser] = useState(null);
+  const [companyName, setCompanyName] = useState("Mi Empresa");
+  const [companyError, setCompanyError] = useState("");
+  const [searchTerm, setSearchTerm] = useState("");
+  const [searchError, setSearchError] = useState("");
   const [checkingSession, setCheckingSession] = useState(true);
 
   useEffect(() => {
@@ -292,6 +552,28 @@ export default function App() {
     checkSession();
   }, []);
 
+  useEffect(() => {
+    const userId = user?.id;
+    if (!userId) return;
+    let active = true;
+    const token = localStorage.getItem("factorycost_token") || sessionStorage.getItem("factorycost_token");
+    fetch("/api/company", {
+      headers: { Authorization: `Bearer ${token}`, Accept: "application/json" },
+    })
+      .then(async (response) => {
+        const data = await parseApiResponse(response);
+        if (!response.ok) throw new Error(data.message || `No fue posible cargar la empresa (HTTP ${response.status}).`);
+        return data;
+      })
+      .then((data) => {
+        if (active) setCompanyName(data.company_name);
+      })
+      .catch((requestError) => {
+        if (active) setCompanyError(requestError.message);
+      });
+    return () => { active = false; };
+  }, [user?.id]);
+
   async function handleLogout() {
     const token = localStorage.getItem("factorycost_token") || sessionStorage.getItem("factorycost_token");
     if (token) {
@@ -303,6 +585,29 @@ export default function App() {
     localStorage.removeItem("factorycost_token");
     sessionStorage.removeItem("factorycost_token");
     setUser(null);
+    setCompanyName("Mi Empresa");
+    setCompanyError("");
+  }
+
+  function handleSearch(event) {
+    if (event.key !== "Enter") return;
+    const query = searchTerm.trim().toLocaleLowerCase();
+    const isAdministrator = user?.role === "administrador";
+    const canManage = isAdministrator || user?.role === "gestor";
+    const availablePages = [
+      "Dashboard",
+      ...(canManage ? ["Productos", "Materias primas", "Inventario", "Producción", "Recetas", "Compras", "Ventas", "Proveedores", "Empleados"] : []),
+      ...(canManage || user?.role === "auditor" ? ["Reportes"] : []),
+      ...(isAdministrator ? ["Usuarios", "Configuración"] : []),
+    ];
+    const match = availablePages.find((name) => name.toLocaleLowerCase().includes(query));
+    if (!query || !match) {
+      setSearchError("No se encontró un módulo disponible con ese nombre.");
+      return;
+    }
+    setActive(match);
+    setSearchTerm("");
+    setSearchError("");
   }
 
   if (checkingSession) return <div className="session-loading">Cargando...</div>;
@@ -310,7 +615,8 @@ export default function App() {
 
   return (
     <div className="app-layout">
-      <Sidebar active={active} setActive={setActive} open={menuOpen} setOpen={setMenuOpen} user={user} onLogout={handleLogout} />
+      <Sidebar active={active} setActive={setActive} open={menuOpen} setOpen={setMenuOpen} user={user} companyName={companyName} onLogout={handleLogout} />
+      {companyError && <div className="app-global-error" role="alert">{companyError}</div>}
       <main className="main-area">
         <header className="topbar">
           <button className="mobile-menu" onClick={() => setMenuOpen(true)}><Menu /></button>
@@ -318,18 +624,34 @@ export default function App() {
           <div className="topbar-actions">
             <label className="search-box">
               <Search size={17} />
-              <input placeholder="Buscar..." />
-              <kbd>⌘ K</kbd>
+              <input
+                placeholder="Buscar módulo y presionar Enter"
+                value={searchTerm}
+                onChange={(event) => {
+                  setSearchTerm(event.target.value);
+                  setSearchError("");
+                }}
+                onKeyDown={handleSearch}
+              />
             </label>
-            <button className="notification-button" aria-label="Notificaciones"><Bell size={19} /><i /></button>
+            <NotificationsMenu user={user} />
             <div className="top-avatar">AD</div>
           </div>
         </header>
         <div className="page-content">
+          {searchError && <div className="login-error search-error" role="alert">{searchError}</div>}
           <div className="page-heading">
             <div><h1>{active}</h1><p>Panel de administración empresarial</p></div>
           </div>
-          {active === "Dashboard" ? <Dashboard /> : <ModulePage name={active} />}
+          {active === "Dashboard" ? <Dashboard user={user} onNavigate={setActive} />
+            : active === "Usuarios" ? <UsersPage />
+              : active === "Reportes" ? <ReportsPage />
+                : active === "Configuración" ? <SettingsPage />
+                  : active === "Compras" ? <PurchasesPage />
+                    : active === "Ventas" ? <SalesPage />
+                      : active === "Inventario" ? <InventoryPage />
+                        : active === "Ayuda" ? <HelpPage />
+                  : <ManagementPage name={active} />}
         </div>
         <footer className="footer">© 2026 FactoryCost · Sistema de administración empresarial</footer>
       </main>

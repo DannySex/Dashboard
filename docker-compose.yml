@@ -5,6 +5,15 @@ services:
       dockerfile: Dockerfile
     container_name: factorycost-app
     working_dir: /var/www
+    ports:
+      - "8000:8000"
+    environment:
+      DB_CONNECTION: mysql
+      DB_HOST: db
+      DB_PORT: 3306
+      DB_DATABASE: factorycost
+      DB_USERNAME: factory
+      DB_PASSWORD: factory123
     volumes:
       - ./backend:/var/www
     depends_on:
